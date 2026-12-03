@@ -1,0 +1,121 @@
+name: TestFlight Build
+
+# Deploys only when you push a tag like ios-v1.0.0 (or run the workflow by hand).
+# Ordinary pushes to main do NOT deploy. Use the /deploy skill to do it safely.
+on:
+  push:
+    tags:
+      - 'ios-v*'
+  workflow_dispatch:
+
+concurrency:
+  group: testflight-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-upload:
+    name: TestFlight Build
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify tag matches project version
+        if: github.ref_type == 'tag'
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#ios-v}"
+          FILE_VERSION=$(grep 'MARKETING_VERSION = ' ios/DemoApp.xcodeproj/project.pbxproj | sed -E 's/.*= *([^;]+);.*/\1/' | sort -u)
+          echo "tag=$TAG_VERSION project=$FILE_VERSION"
+          if [ "$TAG_VERSION" != "$FILE_VERSION" ]; then
+            echo "::error::Tag says $TAG_VERSION but the iOS project says '$FILE_VERSION'. Fix MARKETING_VERSION, push, and re-tag."
+            exit 1
+          fi
+
+      - name: Select Xcode
+        run: |
+          XCODE_PATH=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE_PATH" ]; then
+            XCODE_PATH=$(ls -d /Applications/Xcode*.app /Applications/Xcode.app 2>/dev/null | sort -V | tail -1)
+          fi
+          echo "Selecting: $XCODE_PATH"
+          sudo xcode-select -s "$XCODE_PATH"
+          sudo xcodebuild -license accept
+          sudo xcodebuild -runFirstLaunch
+          xcodebuild -version
+
+      - name: Download iOS Platform
+        run: |
+          xcrun simctl list runtimes
+          xcodebuild -downloadPlatform iOS
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: ios
+
+      - name: Set up SSH key for Match
+        env:
+          MATCH_SSH_PRIVATE_KEY: ${{ secrets.MATCH_SSH_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "${MATCH_SSH_PRIVATE_KEY}" > ~/.ssh/match_deploy
+          chmod 600 ~/.ssh/match_deploy
+          ssh-keyscan github.com >> ~/.ssh/known_hosts
+          echo "Host github.com
+            IdentityFile ~/.ssh/match_deploy
+            StrictHostKeyChecking yes" >> ~/.ssh/config
+
+      - name: Setup Code Signing
+        working-directory: ios
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_KEY_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_API_KEY_CONTENT }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+        run: bundle exec fastlane setup_signing
+
+      - name: Bump Build Number
+        id: bump
+        working-directory: ios
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_KEY_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_API_KEY_CONTENT }}
+        run: |
+          bundle exec fastlane bump_version
+          echo "build_number=$(agvtool what-version -terse)" >> $GITHUB_OUTPUT
+
+      - name: Build App
+        working-directory: ios
+        env:
+          FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: "120"
+          FASTLANE_XCODEBUILD_SETTINGS_RETRIES: "5"
+        run: bundle exec fastlane build_ipa
+
+      - name: Upload to TestFlight
+        working-directory: ios
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_KEY_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_CONTENT: ${{ secrets.APP_STORE_CONNECT_API_KEY_CONTENT }}
+        run: bundle exec fastlane upload_beta
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BUILD="${{ steps.bump.outputs.build_number }}"
+          TAG="testflight/$BUILD"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git tag "$TAG"
+          git push origin "$TAG"
+          gh release create "$TAG" \
+            --title "TestFlight Build $BUILD" \
+            --generate-notes

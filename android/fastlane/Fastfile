@@ -1,0 +1,34 @@
+default_platform(:android)
+
+platform :android do
+  desc "Build a signed release AAB"
+  lane :build_aab do
+    gradle(
+      task: "bundle",
+      build_type: "Release",
+      project_dir: ".",
+      properties: {
+        "versionCodeOverride" => ENV["ANDROID_VERSION_CODE"]
+      }.compact
+    )
+  end
+
+  desc "Upload the built AAB to the Play Console internal testing track"
+  lane :upload_internal do
+    upload_to_play_store(
+      track: "internal",
+      aab: "./app/build/outputs/bundle/release/app-release.aab",
+      json_key_data: ENV["PLAY_SERVICE_ACCOUNT_JSON"],
+      release_status: "completed",
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+
+  desc "Build and upload a new internal testing release"
+  lane :internal do
+    build_aab
+    upload_internal
+  end
+end

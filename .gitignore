@@ -1,0 +1,30 @@
+.DS_Store
+.idea/
+*.iml
+# secrets: never commit these
+*.keystore
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+*service-account*.json
+.env
+# build output
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+ios/build/
+ios/DerivedData/
+ios/vendor/
+android/vendor/
+vendor/
+.bundle/
+xcuserdata/
+*.ipa
+*.dSYM.zip
+ios/fastlane/report.xml
+android/fastlane/report.xml
+ios/fastlane/README.md
+android/fastlane/README.md

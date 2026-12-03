@@ -1,0 +1,6 @@
+git_url "git@github.com:YOUR_GITHUB_USER/YOUR_CERTS_REPO.git" # CHANGE ME
+storage_mode "git"
+type "appstore"
+app_identifier ["com.example.dualdeploy"] # CHANGE ME
+team_id "YOUR_TEAM_ID"                    # CHANGE ME
+readonly true
