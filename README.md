@@ -10,6 +10,9 @@ git push origin ios-v1.0.0 android-v1.0.0
 
 Ordinary pushes deploy nothing. Both apps just show their version and commit hash, so testers can confirm which build they have.
 
+> [!CAUTION]
+> **The iOS workflow runs on a macOS runner. macOS minutes cost far more than Linux minutes, and each run downloads the iOS runtime and builds the app, so use the iOS builds sparingly.**
+
 **Deploys will not work until you complete [SETUP.md](SETUP.md)** with your own Apple and Google accounts. No credentials are included. Local builds work without any setup; signing and store uploads need your accounts.
 
 ## Layout
